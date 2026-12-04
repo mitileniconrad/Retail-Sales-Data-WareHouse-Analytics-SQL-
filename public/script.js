@@ -1,12 +1,39 @@
 const $ = id => document.getElementById(id);
 
 //  API logic
+
 const cache = {};   // each report runs once per page load
+const bar = $("progress");
+let pending = 0;
+
 async function api(path) {
-  const res = await fetch(window.API_BASE + path);
-  if (!res.ok) throw new Error(res.status + " - " + (await res.text()).slice(0, 400));
-  return res.json();
+  pending++; bar.classList.add("on");
+  try {
+    const res = await fetch(window.API_BASE + path);
+    if (!res.ok) throw new Error(res.status + " - " + (await res.text()).slice(0, 400));
+    return await res.json();
+  } finally {
+    if (--pending === 0) bar.classList.remove("on");
+  }
 }
+
+const TTL = 5 * 60 * 1000;   // reuse report results for 5 minutes
+function report(id) {
+  return (cache[id] ??= (() => {
+    try {
+      const hit = JSON.parse(sessionStorage.getItem("rep:" + id) || "null");
+      if (hit && Date.now() - hit.t < TTL) return Promise.resolve(hit.d);
+    } catch {}
+    return api("/api/reports/" + id).then(d => {
+      try { sessionStorage.setItem("rep:" + id, JSON.stringify({ t: Date.now(), d })); } catch {}
+      return d;
+    });
+  })());
+}
+
+
+
+
 const report = id => (cache[id] ??= api("/api/reports/" + id));
 
 // Reports are loaded from the Reports SQL file 
