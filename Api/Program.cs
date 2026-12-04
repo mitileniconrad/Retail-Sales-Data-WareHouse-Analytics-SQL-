@@ -2,7 +2,7 @@ using Microsoft.Data.SqlClient;
 
 var builder = WebApplication.CreateBuilder(args);
 
-// Site addresses allowed to call this API (separate several with ;)
+// Site addresses allowed to call this API (separates several with the colon (;))
 
 var origins = (builder.Configuration["AllowedOrigin"] ?? "http://localhost:5500")
     .Split(new[] { ';', ',' }, StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
@@ -14,7 +14,8 @@ builder.Services.AddCors(o => o.AddDefaultPolicy(p => p.WithOrigins(origins).Wit
 var app = builder.Build();
 app.UseCors();
 
-// Development only: send the real error text back so the page can show why a query failed
+// In the Development app enviorment only will send the real error text back so the page can show why a query failed this will help us diagnose issues
+
 if (app.Environment.IsDevelopment())
 {
     app.Use(async (ctx, next) =>
