@@ -16,7 +16,7 @@ async function api(path) {
     if (--pending === 0) bar.classList.remove("on");
   }
 }
-
+//make the ttl check after 5 minuates 
 const TTL = 5 * 60 * 1000;   // reuse report results for 5 minutes
 function report(id) {
   return (cache[id] ??= (() => {
@@ -343,6 +343,33 @@ function renderInactive(rows, ol) {
   rows.slice(0, 6).forEach((r, i) =>
     ol.append(listItem(i, r.First_Name + " " + r.Last_Name, r.City, "Joined " + r.Joined_Date)));
 }
+
+
+const sk = (cls, w) => { const s = el("span", "sk " + cls); if (w) s.style.width = w; return s; };
+
+function showSkeletons() {
+  document.querySelectorAll(".kpi-value").forEach(e => e.classList.add("skel"));
+  $("trend").replaceChildren(sk("sk-chart"));
+  for (const id of ["branches", "categories"]) {
+    const wrap = el("div", "sk-rows");
+    for (let i = 0; i < 4; i++) wrap.append(sk("sk-line", "55%"), sk("sk-bar"));
+    $(id).replaceChildren(wrap);
+  }
+  for (const id of ["customers", "staff", "inactive"]) {
+    $(id).replaceChildren(...Array.from({ length: id === "staff" ? 3 : 5 }, () => {
+      const li = el("li"), mid = el("div");
+      mid.append(sk("sk-line", "70%"), sk("sk-line", "45%"));
+      li.append(sk("sk-av"), mid, sk("sk-val"));
+      return li;
+    }));
+  }
+}
+
+
+
+
+
+
 
 // ---- Overview
 
