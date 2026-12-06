@@ -718,11 +718,6 @@ tr:last-child td {
   white-space: nowrap;
 }
 
-.chips {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 6px;
-}
 
 .chips {
   gap: 8px;

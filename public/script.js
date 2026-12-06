@@ -3,9 +3,12 @@ const $ = id => document.getElementById(id);
 //  API logic
 
 const cache = {};   // each report runs once per page load
+
+// ADDED: top progress bar. "pending" counts requests in flight; the bar shows while it is above 0
 const bar = $("progress");
 let pending = 0;
 
+// REPLACED: api() now wraps the fetch so the progress bar turns on and off around every request
 async function api(path) {
   pending++; bar.classList.add("on");
   try {
@@ -16,7 +19,7 @@ async function api(path) {
     if (--pending === 0) bar.classList.remove("on");
   }
 }
-//make the ttl check after 5 minuates 
+// REPLACED: report() now keeps results in sessionStorage for 5 minutes, so reloads and tab switches skip the SQL queries
 const TTL = 5 * 60 * 1000;   // reuse report results for 5 minutes
 function report(id) {
   return (cache[id] ??= (() => {
@@ -31,10 +34,8 @@ function report(id) {
   })());
 }
 
-
-
-
-const report = id => (cache[id] ??= api("/api/reports/" + id));
+// REMOVED: the old one-line "const report = ..." was deleted. Keeping it would crash the script
+// with "Identifier 'report' has already been declared", because report() is now defined above.
 
 // Reports are loaded from the Reports SQL file 
 
@@ -127,7 +128,9 @@ function listItem(index, name, meta, value) {
 }
 
 // KPI cards
+// REPLACED: setKpi() also removes the loading placeholder ("skel") once a value arrives
 function setKpi(id, value, text) {
+  $(id).classList.remove("skel");   // ADDED
   $(id).textContent = value;
   $(id + "-note").textContent = text || " ";
 }
@@ -145,13 +148,14 @@ function loadKpis() {
     return false;
   });
 
-  const customerKpi = api("/api/tables/Customer?pageSize=1").then(async d => {
-    let text = "";
-    try {
-      const n = (await report(R.inactive)).rows.length;
-      text = n === 0 ? "All have bought" : (n >= 50 ? "50+" : n) + " have not bought yet";
-    } catch { /* the note is optional */ }
-    setKpi("k-customers", count(d.total), text);
+  // Replaced : the Customers number now shows straight away. Before, it waited for the
+  // "inactive customers" report. The "have not bought yet" note is filled in when that report arrives.
+  const customerKpi = api("/api/tables/Customer?pageSize=1").then(d => {
+    setKpi("k-customers", count(d.total), "");
+    report(R.inactive).then(r => {
+      const n = r.rows.length;
+      $("k-customers-note").textContent = n === 0 ? "All have bought" : (n >= 50 ? "50+" : n) + " have not bought yet";
+    }).catch(() => { /* the note is optional */ });
     return true;
   }).catch(() => { setKpi("k-customers", "-", "Not available"); return false; });
 
@@ -159,6 +163,7 @@ function loadKpis() {
 }
 
 //  Revenue trend chart (hand-drawn SVG, no libraries)
+
 const trend = { rows: [], mode: "Revenue" };
 
 function niceMax(v) {
@@ -332,7 +337,7 @@ function renderCustomers(rows, ol) {
 
 function renderStaff(rows, ol) {
   const seen = new Set();
-  rows.forEach(r => {                                  // the report is sorted by rank, so the first row per branch is the best
+  rows.forEach(r => {    // the report is sorted by rank, so the first row per branch is the best
     if (seen.has(r.Branch_Name) || r.Rank_In_Branch !== 1) return;
     seen.add(r.Branch_Name);
     ol.append(listItem(seen.size - 1, r.Full_Name, r.Branch_Name + ", " + r.Job_Title, moneyShort(r.Revenue)));
@@ -345,6 +350,7 @@ function renderInactive(rows, ol) {
 }
 
 
+// ADDED: loading skeletons (shimmer placeholders) for the Overview panels
 const sk = (cls, w) => { const s = el("span", "sk " + cls); if (w) s.style.width = w; return s; };
 
 function showSkeletons() {
@@ -374,6 +380,7 @@ function showSkeletons() {
 // ---- Overview
 
 async function loadOverview() {
+  showSkeletons();   // added new :show placeholders while the data loads
   const results = await Promise.all([
     loadKpis(),
     loadTrend(),
@@ -439,7 +446,7 @@ async function loadReports() {
     const list = await api("/api/reports");
     for (const r of list) {
       const card = el("section", "card");
-      const out = el("div", "", "Running query...");
+      const out = el("div"); out.append(sk("sk-block"));   // REPLACED: "Running query..." text became a shimmer block
       const code = codeBlock(r.sql);
       code.hidden = true;  // SQL stays hidden until the user asks for it by clicking the view button
       const toggle = el("button", "sql-toggle", "View SQL");
@@ -458,10 +465,11 @@ async function loadReports() {
   }
 }
 
-// ---------------------------------------------------------------- Table browser (server-side search and paging)
+// -- Table browser (server-side search and pagination)
 const state = { table: "Sales", page: 1, search: "" };
 
 async function loadTable() {
+  $("tables-out").classList.add("busy");   // ADDED: fade the table while new data loads
   try {
     const q = new URLSearchParams({ page: state.page, pageSize: 50, search: state.search });
     const d = await api("/api/tables/" + state.table + "?" + q);
@@ -474,6 +482,8 @@ async function loadTable() {
   } catch (err) {
     $("tables-error").textContent = "Could not load data (" + err.message + ").";
     $("tables-error").hidden = false;
+  } finally {
+$("tables-out").classList.add("busy"); // fade the table while loading 
   }
 }
 
@@ -502,7 +512,7 @@ $("search").addEventListener("input", e => {
 });
 
 
-// ---------------------------------------------------------------- People & data (friendly explorer)
+// --- People & data (friendly explorer) for the employees to view
 const ex = { tables: [], table: null, page: 1, search: "", view: "cards",
              columns: [], rows: [], total: 0, pageSize: 24, sortCol: null, sortDir: 1 };
 
@@ -592,6 +602,7 @@ function drawExplore() {
 }
 
 async function loadExplore() {
+  $("ex-out").classList.add("busy");   // ADDED: fade the cards/table while new data loads
   try {
     const q = new URLSearchParams({ page: ex.page, pageSize: ex.pageSize, search: ex.search });
     const d = await api("/api/tables/" + ex.table + "?" + q);
@@ -601,6 +612,8 @@ async function loadExplore() {
   } catch (err) {
     $("ex-error").textContent = "Could not load data (" + err.message + ").";
     $("ex-error").hidden = false;
+  } finally {
+    $("ex-out").classList.remove("busy");   // ADDED
   }
 }
 
@@ -697,10 +710,14 @@ function showView(name) {
   history.replaceState(null, "", "#" + name);
   if (!loaded[name]) { loaded[name] = true; VIEWS[name].load(); }
 
-  if (name === "overview") drawTrend(false);        // the chart needs a visible box to measure
+  if (name === "overview") drawTrend(false); // the chart needs a visible box to measure
 }
 
 for (const v in VIEWS) $("tab-" + v).addEventListener("click", () => showView(v));
-$("refresh").addEventListener("click", () => location.reload());
+// REPLACED: Refresh now clears the 5-minute report cache first, this is so it always fetches fresh data
+$("refresh").addEventListener("click", () => {
+  Object.keys(sessionStorage).filter(k => k.startsWith("rep:")).forEach(k => sessionStorage.removeItem(k));
+  location.reload();
+});
 
 showView(location.hash.slice(1));
